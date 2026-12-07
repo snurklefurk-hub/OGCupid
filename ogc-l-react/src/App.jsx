@@ -2,7 +2,6 @@ import React, {lazy, Suspense, useEffect, useMemo, useState} from "react";
 import {Navigate, NavLink, Outlet, Route, Routes, useLocation,useParams} from "react-router-dom";
 import {defaultRoute, primaryNavigation} from "./navigation.mjs";
 import PublishedUiDesign from "./PublishedUiDesign.jsx";
-import "./blade.css";
 import SignupLanding from "./SignupLanding.jsx";
 import SignupShell from "./SignupShell.jsx";
 import AboutPage from "./AboutPage.jsx";
@@ -180,14 +179,14 @@ function AppShell() {
   const {kind}=useMemberSession();
   // No site shell flash before the default landing redirect or guest home redirect.
   const path=pathname.replace(/\/$/,"").toLowerCase();
-  if(pathname==="/"||(["/home","/blade"].includes(path)&&kind!=="member"))return <Outlet/>;
-  return <SiteShell blade={path==="/blade"}/>;
+  if(pathname==="/"||(path==="/home"&&kind!=="member"))return <Outlet/>;
+  return <SiteShell/>;
 }
 
-function SiteShell({blade}) {
+function SiteShell() {
   const promoSelection=useSitePromos();
   return (
-    <div className="ogcl-app" data-theme={blade?"blade":undefined}>
+    <div className="ogcl-app">
       <a className="ogcl-skip" href="#ogcl-content" onClick={event=>{
         event.preventDefault();
         document.getElementById("ogcl-content")?.focus();
@@ -387,7 +386,6 @@ export default function App() {
       <Route element={<AppShell />}>
         <Route index element={<Navigate to={defaultRoute} replace />} />
         <Route path="home" element={<HomeRoute/>} />
-        <Route path="blade" element={<HomeRoute/>} />
         <Route path="signin" element={<SignInForm />} />
         <Route path="join" element={<JoinForm/>} />
         <Route path="recover" element={<RecoveryForm/>} />
