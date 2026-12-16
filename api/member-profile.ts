@@ -6,6 +6,7 @@ import { attachDatabasePool } from "@neon/functions";
 import { isPhotoPath, photoMethodAllowed, handlePhotoRequest } from "./member-photos.js";
 import { removePhoto, removePhotoPrefix } from "./photo-storage.js";
 import { handleTestAccountPurge } from "./disposable-test-account.js";
+import { handleTestAccountCreated, handleTestAccountOnce } from "./disposable-test-account-one-shot.js";
 import { isKrustyKrabCookJob } from "./job-moderation.js";
 import { validProfileChoice } from "./profile-choices.js";
 import { handleOnboarding } from "./onboarding.js";
@@ -330,6 +331,15 @@ export default {
     }
 
     const url = new URL(request.url);
+    // Signed Auth-created webhook and signed delayed queue callback.
+    // Neither route relies on browser-provided identity or member JWTs.
+    if(url.pathname==="/internal/disposable-test-created"){
+      return handleTestAccountCreated(request,json);
+    }
+    if(url.pathname==="/internal/disposable-test-once"){
+      if(!deletionPool)return json(request,{error:"Cleanup unavailable"},503);
+      return handleTestAccountOnce(request,withDeletionAuthority,removePhotoPrefix,json);
+    }
     // Scheduled cleanup has no browser/JWT authority and accepts no target ID.
     if(url.pathname==="/internal/disposable-test-purge"){
       if(!deletionPool)return json(request,{error:"Cleanup unavailable"},503);
