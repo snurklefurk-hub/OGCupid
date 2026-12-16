@@ -52,6 +52,7 @@ async function bodyText(request){
 }
 
 // Neon Managed Better Auth's detached Ed25519 JWS, including the timestamp.
+class RetryableAuthVerificationError extends Error {}
 async function verifyAuthEvent(raw,headers,cfg,fetcher,now){
   const signature=headers.get("neon-better-auth-signature")||"";
   const kid=headers.get("neon-better-auth-signature-kid")||"";
@@ -62,9 +63,12 @@ async function verifyAuthEvent(raw,headers,cfg,fetcher,now){
     !B64.test(head)||!B64.test(sig)||extra.length)throw Error("Invalid signature");
   const protectedHeader=parse64(head);
   if(protectedHeader.alg!=="EdDSA"||protectedHeader.kid!==kid)throw Error("Invalid key");
-  const response=await fetcher(cfg.jwks,{redirect:"error",signal:AbortSignal.timeout(4000)});
-  if(!response.ok)throw Error("JWKS unavailable");
-  const keys=(await response.json()).keys;
+  let keys;
+  try{
+    const response=await fetcher(cfg.jwks,{redirect:"error",signal:AbortSignal.timeout(4000)});
+    if(!response.ok)throw Error("JWKS unavailable");
+    keys=(await response.json()).keys;
+  }catch{throw new RetryableAuthVerificationError();}
   const jwk=keys?.find(k=>k.kid===kid&&k.kty==="OKP"&&k.crv==="Ed25519");
   if(!jwk||!verify(null,Buffer.from(head+"."+b64(stamp+"."+b64(raw))),
     createPublicKey({key:jwk,format:"jwk"}),Buffer.from(sig,"base64url")))throw Error("Invalid signature");
@@ -99,8 +103,10 @@ export async function handleTestAccountCreated(request,json,env=process.env,fetc
   let cfg,raw,event;
   try{cfg=config(env);}catch{return json(request,{error:"Cleanup unavailable"},503);}
   try{raw=await bodyText(request);event=await verifyAuthEvent(raw,request.headers,cfg,fetcher,now);}
-  catch{return json(request,{error:"Invalid Auth event"},401);}
-  if(event.event_type!=="user.created"||event.user?.email?.toLowerCase()!=="test@test.com")
+  catch(error){return error instanceof RetryableAuthVerificationError
+    ?json(request,{error:"Auth verification temporarily unavailable"},503)
+    :json(request,{error:"Invalid Auth event"},401);}
+  if(event.event_type!=="user.created"||typeof event.user?.email!=="string"||event.user.email.toLowerCase()!=="test@test.com")
     return json(request,{ok:true,ignored:true});
   const userId=event.user.id,created=Date.parse(event.user.created_at);
   if(typeof userId!=="string"||!UUID.test(userId)||!Number.isFinite(created)||created>now+5000)
@@ -112,7 +118,7 @@ export async function handleTestAccountCreated(request,json,env=process.env,fetc
     const response=await fetcher(cfg.queue+"/v2/publish/"+cfg.target,{
       method:"POST",redirect:"error",signal:AbortSignal.timeout(4000),
       headers:{"Authorization":"Bearer "+cfg.token,"Content-Type":"application/json",
-        "Upstash-Not-Before":String(Math.ceil(Math.max(due,now)/1000)),
+        "Upstash-Not-Before":String(Math.ceil(Math.max(due,now+1000)/1000)),
         "Upstash-Deduplication-Id":createHash("sha256").update(cfg.branch+":"+userId).digest("hex"),
         "Upstash-Retries":"3","Upstash-Retry-Delay":"900000","Upstash-Redact-Fields":"body"},
       body:JSON.stringify({userId,branch:cfg.branch,due})
